@@ -5,6 +5,7 @@
 1. Hold BOOTSEL and plug in the Pico. When the **RP2350** drive appears, drag the Pico 2 W MicroPython `.uf2` onto it (from micropython.org/download/RPI_PICO2_W).The board restarts into MicroPython on its own.
 1. Run `pip3 install mpremote`, then:
    ```
+   python3 -m pip install --user mpremote
    mpremote cp main.py :main.py
    mpremote reset
    ```
