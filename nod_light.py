@@ -16,6 +16,8 @@ Setup
 Nod is a research preview, so its database layout can change between releases.
 """
 
+from __future__ import annotations  # lets this run on macOS's built-in Python 3.9
+
 import argparse
 import json
 import os
@@ -84,6 +86,7 @@ def main() -> None:
     device = None if args.dry_run else serial.Serial(find_board(args.port), 115200, timeout=1)
     connection = None
     last = None
+    last_error = None
 
     while True:
         try:
@@ -91,10 +94,13 @@ def main() -> None:
                 connection = psycopg.connect(database_url(user_data), autocommit=True, connect_timeout=3)
                 connection.read_only = True
                 print("Connected to Nod.")
+                last_error = None
             waiting = connection.execute(WAITING_SQL).fetchone()[0] > 0
         except (OSError, KeyError, IndexError, ValueError, psycopg.Error) as error:
-            if connection is not None:
-                print(f"Lost Nod ({error.__class__.__name__}); retrying…")
+            reason = f"{error.__class__.__name__}: {error}".splitlines()[0]
+            if reason != last_error:
+                print(f"Can't reach Nod ({reason}). Is the Nod app open? Retrying…")
+                last_error = reason
             connection = None
             waiting = False  # Nod not running: light off
 
