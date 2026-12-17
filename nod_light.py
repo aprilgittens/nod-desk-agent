@@ -8,7 +8,8 @@ How it works
   checks for such turns once a second (read-only) and sends "1" or "0" to the device.
 
 Setup
-  pip install "psycopg[binary]" pyserial
+  pip install "psycopg[binary]" pyserial OR
+  python3 -m pip install --user "psycopg[binary]" pyserial
   python3 nod_light.py                  # auto-detects the board
   python3 nod_light.py --port /dev/tty.usbmodem1101
   python3 nod_light.py --dry-run        # no board: just print the state
