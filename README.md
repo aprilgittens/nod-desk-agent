@@ -1,6 +1,6 @@
-# Nod Light
+# Nodling
 
-Nod is great at getting work done, until it stops and politely waits for you to answer, and you don't notice because it's in a window behind three other windows. Nod Light fixes that. It's a little 3D-printed Nod that sits next to your keyboard with a ring of LEDs in its belly. When Nod needs an answer or your OK, its belly glows. When you answer, it goes dark.
+Nod is great at getting work done, until it stops and politely waits for you to answer, and you don't notice because it's in a window behind three other windows. Nodling fixes that. It's a little Nod agent that sits next to your keyboard with a ring of LEDs in its belly. When your Nod agent needs an answer or your OK, it glows! And when you answer, the glowing stops.
 
 No notifications to miss and no tab to check. Just a small glowing friend in the corner of your eye.
 
