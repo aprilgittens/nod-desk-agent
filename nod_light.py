@@ -123,13 +123,26 @@ def database_url(user_data: Path) -> str:
     return f"postgresql://nod:{password}@127.0.0.1:{port}/nod"
 
 
-def find_board(explicit: str | None) -> str:
+def find_board(explicit: str | None) -> str | None:
     if explicit:
         return explicit
     for port in list_ports.comports():
         if port.vid in BOARD_VENDOR_IDS:
             return port.device
-    sys.exit("No board found. Plug it in or pass --port (see: python3 -m serial.tools.list_ports).")
+    return None
+
+
+def open_board(explicit: str | None) -> serial.Serial | None:
+    """Open the board's serial port, or return None if it isn't plugged in."""
+    port = find_board(explicit)
+    if not port:
+        return None
+    try:
+        device = serial.Serial(port, 115200, timeout=1, write_timeout=1)
+    except serial.SerialException:
+        return None
+    print(f"Board connected on {port}.")
+    return device
 
 
 def main() -> None:
@@ -144,7 +157,8 @@ def main() -> None:
     if args.status:
         print_status(database_url(user_data))
         return
-    device = None if args.dry_run else serial.Serial(find_board(args.port), 115200, timeout=1)
+    device = None
+    board_missing_reported = False
     connection = None
     last = None
     last_error = None
@@ -168,8 +182,20 @@ def main() -> None:
         if waiting != last:
             print("Nod needs you" if waiting else "All clear")
             last = waiting
-        if device:
-            device.write(b"1\n" if waiting else b"0\n")  # sent every second as a heartbeat
+        if not args.dry_run:
+            if device is None:
+                device = open_board(args.port)
+                if device is None and not board_missing_reported:
+                    print("Board not found; plug it in. Waiting…")
+                board_missing_reported = device is None
+            if device is not None:
+                try:
+                    device.write(b"1\n" if waiting else b"0\n")  # sent every second as a heartbeat
+                except (serial.SerialException, OSError):
+                    print("Board disconnected. Waiting for it to come back…")
+                    device.close()
+                    device = None
+                    board_missing_reported = True
         time.sleep(1 if connection else 3)
 
 
