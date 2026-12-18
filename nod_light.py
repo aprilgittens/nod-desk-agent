@@ -8,8 +8,7 @@ How it works
   checks for such turns once a second (read-only) and sends "1" or "0" to the device.
 
 Setup
-  pip install "psycopg[binary]" pyserial OR
-  python3 -m pip install --user "psycopg[binary]" pyserial
+  pip install "psycopg[binary]" pyserial
   python3 nod_light.py                  # auto-detects the board
   python3 nod_light.py --port /dev/tty.usbmodem1101
   python3 nod_light.py --dry-run        # no board: just print the state
@@ -31,18 +30,75 @@ import psycopg
 import serial
 from serial.tools import list_ports
 
-# Mirrors Nod's own "is this turn waiting on the user" check
-# (waitingTurnSql in src/server/turn-chain.ts): a waiting turn, in the active
-# thread, not superseded by a newer turn in the same session.
-WAITING_SQL = """
-SELECT count(*) FROM turns u
-WHERE u.status = 'waiting'
-  AND EXISTS (SELECT 1 FROM threads wt
-              WHERE wt.id = u.thread_id AND wt.owner_id = u.owner_id AND wt.archived_at IS NULL)
+# Nod needs you when either:
+#  1. an approval card ("Send it" / "Dismiss") is still pending in the active chat, or
+#  2. a turn is paused waiting on you (a question or a sign-in). This mirrors Nod's own
+#     check (waitingTurnSql in src/server/turn-chain.ts): a waiting turn in the active
+#     thread that no newer turn in the same session has replaced.
+ACTIVE_THREAD = "EXISTS (SELECT 1 FROM threads t WHERE t.id = {a}.thread_id AND t.owner_id = {a}.owner_id AND t.archived_at IS NULL)"
+
+PENDING_APPROVALS_SQL = f"""
+SELECT a.id, a.action, a.created_at FROM approvals a
+WHERE a.status = 'pending' AND {ACTIVE_THREAD.format(a='a')}
+"""
+
+WAITING_TURNS_SQL = f"""
+SELECT u.id, u.waiting_reason, u.created_at FROM turns u
+WHERE u.status = 'waiting' AND {ACTIVE_THREAD.format(a='u')}
   AND NOT EXISTS (SELECT 1 FROM turns newer
                   WHERE newer.owner_id = u.owner_id AND newer.session_id = u.session_id
                     AND newer.id <> u.id AND newer.started_at >= u.started_at)
 """
+
+# 3. a draft card ("Send it" / "Ask for a change") that you haven't answered yet: an
+#    assistant message carrying a draft presentation, with no later message from you in
+#    the same chat. Nod's web app uses the same "a later reply answers it" logic.
+OPEN_DRAFTS_SQL = f"""
+SELECT m.id, m.presentation->>'title', m.created_at FROM messages m
+WHERE m.role = 'assistant' AND m.hidden_at IS NULL AND {ACTIVE_THREAD.format(a='m')}
+  AND m.presentation->>'type' = 'draft' AND m.presentation->>'status' = 'draft'
+  AND NOT EXISTS (SELECT 1 FROM messages later
+                  WHERE later.owner_id = m.owner_id AND later.thread_id = m.thread_id
+                    AND later.role = 'user' AND later.created_at > m.created_at
+                    AND later.bot_id IS NOT DISTINCT FROM m.bot_id)
+"""
+
+WAITING_SQL = f"""
+SELECT (SELECT count(*) FROM ({PENDING_APPROVALS_SQL}) p)
+     + (SELECT count(*) FROM ({WAITING_TURNS_SQL}) w)
+     + (SELECT count(*) FROM ({OPEN_DRAFTS_SQL}) d)
+"""
+
+
+def print_status(url: str) -> None:
+    """Show what Nod's database says right now, then exit."""
+    with psycopg.connect(url, connect_timeout=3) as connection:
+        connection.read_only = True
+        print("Pending approval cards:")
+        rows = connection.execute(PENDING_APPROVALS_SQL).fetchall()
+        for row in rows:
+            print(f"  {row[1]}  (since {row[2].astimezone():%H:%M:%S})")
+        print("  none" if not rows else "")
+        print("Turns waiting on you:")
+        rows = connection.execute(WAITING_TURNS_SQL).fetchall()
+        for row in rows:
+            print(f"  {row[1] or 'waiting'}  (since {row[2].astimezone():%H:%M:%S})")
+        print("  none" if not rows else "")
+        print("Draft cards waiting for 'Send it':")
+        rows = connection.execute(OPEN_DRAFTS_SQL).fetchall()
+        for row in rows:
+            print(f"  {row[1] or 'draft'}  (since {row[2].astimezone():%H:%M:%S})")
+        print("  none" if not rows else "")
+        print("Last 5 approvals (any status):")
+        for row in connection.execute(
+            "SELECT action, status, created_at FROM approvals ORDER BY created_at DESC LIMIT 5"
+        ):
+            print(f"  {row[0]:<30} {row[1]:<12} {row[2].astimezone():%H:%M:%S}")
+        print("Last 5 turns (any status):")
+        for row in connection.execute(
+            "SELECT status, waiting_reason, created_at FROM turns ORDER BY created_at DESC LIMIT 5"
+        ):
+            print(f"  {row[0]:<12} {row[1] or '':<12} {row[2].astimezone():%H:%M:%S}")
 
 # Adafruit, Raspberry Pi (Pico), Arduino, Arduino.org, and the CH340 / CP210x / FTDI
 # USB chips used on many Arduino clones
@@ -81,9 +137,13 @@ def main() -> None:
     parser.add_argument("--port", help="serial port of the board")
     parser.add_argument("--nod-dir", type=Path, help="Nod's data folder, if not the default")
     parser.add_argument("--dry-run", action="store_true", help="print state instead of using the board")
+    parser.add_argument("--status", action="store_true", help="show what Nod's database says right now, then exit")
     args = parser.parse_args()
 
     user_data = args.nod_dir or nod_user_data()
+    if args.status:
+        print_status(database_url(user_data))
+        return
     device = None if args.dry_run else serial.Serial(find_board(args.port), 115200, timeout=1)
     connection = None
     last = None
