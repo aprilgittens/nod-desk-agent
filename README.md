@@ -3,6 +3,8 @@
 Nod is great at getting work done, until it stops and politely waits for you to answer, and you don't notice because it's in a window behind three other windows. Nodling fixes that. It's a physical little Nod agent that sits on your desk with a ring of LEDs in its belly. When your Nod agent needs an answer or your OK, the Nodling glows! And when you answer, the glowing stops.
 No notifications to miss and no tab to check. Just a small glowing friend in the corner of your eye.
 
+![A pink Nodling with black eyes. The Nodling is held in two hands. There is a label to the left that says Nodling.](nodling.png)
+
 > *Note: Built as a hackathon proof of concept, so it aims for "works and is easy to follow" over "production grade."*
 
 ## How it works
